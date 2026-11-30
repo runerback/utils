@@ -113,7 +113,7 @@ class SchemaParser @Inject constructor() {
                 LogBuffer.add("schemaParser.resolveType: option $optionKind")
                 FieldType.OptionType(optionKind)
             }
-            role == "upload" || role == "upload_image" -> FieldType.UploadType(uploadType, mimeType)
+            role == "upload" || role == "upload_image" || role == "upload_video" || role == "upload_audio" -> FieldType.UploadType(uploadType, mimeType)
             role == "seed" || randomize != null -> FieldType.SeedType
             fieldName == "width" || fieldName == "height" -> FieldType.DimensionType
             type == "string" -> FieldType.StringType
@@ -167,6 +167,28 @@ private fun extractBoundsFromGroup(group: JsonObject?, fieldName: String): Pair<
     val min = meta["min"]?.jsonPrimitive?.doubleOrNull
     val max = meta["max"]?.jsonPrimitive?.doubleOrNull
     return if (min != null || max != null) min to max else null
+}
+
+fun extractUploadKind(objectInfo: JsonObject, nodeClass: String, fieldName: String): String? {
+    val nodeDef = objectInfo[nodeClass]?.jsonObject ?: return null
+    val inputDef = nodeDef["input"]?.jsonObject ?: return null
+
+    val required = inputDef["required"]?.jsonObject
+    val optional = inputDef["optional"]?.jsonObject
+
+    return extractUploadKindFromGroup(required, fieldName)
+        ?: extractUploadKindFromGroup(optional, fieldName)
+}
+
+private fun extractUploadKindFromGroup(group: JsonObject?, fieldName: String): String? {
+    val fieldDef = group?.get(fieldName)?.jsonArray ?: return null
+    val meta = fieldDef.getOrNull(1)?.jsonObject ?: return null
+    return when {
+        meta["video_upload"]?.jsonPrimitive?.content == "true" -> "video"
+        meta["audio_upload"]?.jsonPrimitive?.content == "true" -> "audio"
+        meta["image_upload"]?.jsonPrimitive?.content == "true" -> "image"
+        else -> null
+    }
 }
 
 fun resolveValue(workflow: Workflow, nodeId: String, path: List<String>): JsonElement? {

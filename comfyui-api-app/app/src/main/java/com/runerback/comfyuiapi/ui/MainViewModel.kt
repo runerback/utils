@@ -374,7 +374,7 @@ class MainViewModel @Inject constructor(
                 } ?: continue
                 val uploadType = (param.type as? FieldType.UploadType)?.uploadType ?: "input"
                 LogBuffer.add("generate: uploading $key type=$uploadType uri=$uri")
-                val result = repository.uploadImage(serverUrl, uri, uploadType)
+                val result = repository.uploadFile(serverUrl, uri, uploadType)
                 if (result.isSuccess) {
                     val filename = result.getOrThrow()
                     LogBuffer.add("generate: upload success filename=$filename")
@@ -411,7 +411,7 @@ class MainViewModel @Inject constructor(
                 val filenames = mutableListOf<String>()
                 for (uri in uris) {
                     LogBuffer.add("generate: uploading multi $key type=$uploadType uri=$uri")
-                    val result = repository.uploadImage(serverUrl, uri, uploadType)
+                    val result = repository.uploadFile(serverUrl, uri, uploadType)
                     if (result.isSuccess) {
                         val filename = result.getOrThrow()
                         LogBuffer.add("generate: multi upload success filename=$filename")

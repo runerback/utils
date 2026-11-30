@@ -40,7 +40,8 @@ data class OutputRef(
 
 enum class OutputKind {
     Image,
-    Audio
+    Audio,
+    Video
 }
 
 @Serializable

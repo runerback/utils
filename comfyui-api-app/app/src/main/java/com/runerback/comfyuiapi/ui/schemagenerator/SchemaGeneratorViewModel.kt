@@ -15,6 +15,7 @@ import com.runerback.comfyuiapi.data.repository.ComfyRepository
 import com.runerback.comfyuiapi.data.repository.LoadResult
 import com.runerback.comfyuiapi.domain.buildSchema
 import com.runerback.comfyuiapi.domain.extractBounds
+import com.runerback.comfyuiapi.domain.extractUploadKind
 import com.runerback.comfyuiapi.domain.schemaToSelections
 import com.runerback.comfyuiapi.ui.components.LogBuffer
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -223,7 +224,13 @@ class SchemaGeneratorViewModel @Inject constructor(
                 if (value !is JsonPrimitive) continue
                 val type = detectSchemaFieldType(value)
                 val optionKind = detectOptionKind(fieldName)
-                val role = if (optionKind.isNotBlank()) SchemaFieldRole.Option else detectSchemaFieldRole(fieldName, value)
+                var role = if (optionKind.isNotBlank()) SchemaFieldRole.Option else detectSchemaFieldRole(fieldName, value)
+                val uploadKind = if (role == SchemaFieldRole.None) {
+                    objectInfo?.let { extractUploadKind(it, node.class_type, fieldName) }
+                } else {
+                    null
+                }
+                if (uploadKind != null) role = SchemaFieldRole.Upload
                 val bounds = objectInfo?.let { extractBounds(it, node.class_type, fieldName) }
                 selections.add(
                     SchemaFieldSelection(
@@ -234,6 +241,7 @@ class SchemaGeneratorViewModel @Inject constructor(
                         selected = false,
                         type = type,
                         role = role,
+                        mimeType = uploadKind?.let { "$it/*" } ?: "*/*",
                         optionKind = optionKind,
                         order = order++,
                         min = bounds?.first,

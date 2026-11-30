@@ -209,14 +209,14 @@ class ComfyRepository @Inject constructor(
         settingsDataSource.setGenerationTimeoutMs(ms)
     }
 
-    suspend fun uploadImage(serverUrl: String, uri: Uri, uploadType: String): Result<String> {
-        LogBuffer.add("repository.uploadImage: $serverUrl type=$uploadType uri=$uri")
+    suspend fun uploadFile(serverUrl: String, uri: Uri, uploadType: String): Result<String> {
+        LogBuffer.add("repository.uploadFile: $serverUrl type=$uploadType uri=$uri")
         val (name, bytes) = fileDataSource.loadBytes(uri).getOrElse {
-            LogBuffer.add("repository.uploadImage: load bytes failed: ${it.message}")
+            LogBuffer.add("repository.uploadFile: load bytes failed: ${it.message}")
             return Result.failure(it)
         }
-        LogBuffer.add("repository.uploadImage: loaded $name, ${bytes.size} bytes")
-        return apiDataSource.uploadImage(serverUrl, name, bytes, uploadType)
+        LogBuffer.add("repository.uploadFile: loaded $name, ${bytes.size} bytes")
+        return apiDataSource.uploadFile(serverUrl, name, bytes, uploadType)
     }
 
     suspend fun cancelGeneration(serverUrl: String): Result<Unit> {
@@ -314,8 +314,8 @@ class ComfyRepository @Inject constructor(
                 val bitmap = output.bitmap ?: return Result.failure(IllegalStateException("No bitmap"))
                 fileDataSource.saveToDownloads(output.filename, bitmap)
             }
-            OutputKind.Audio -> {
-                val uri = output.audioUri ?: return Result.failure(IllegalStateException("No audio uri"))
+            OutputKind.Audio, OutputKind.Video -> {
+                val uri = output.fileUri ?: return Result.failure(IllegalStateException("No file uri"))
                 fileDataSource.saveToDownloads(output.filename, uri)
             }
         }
@@ -344,16 +344,16 @@ class ComfyRepository @Inject constructor(
                             outputs.add(GeneratedOutput(filename = ref.filename, kind = OutputKind.Image, bitmap = bitmap))
                         } ?: LogBuffer.add("repository.fetchOutputs: failed to fetch/decode ${ref.filename}")
                     }
-                    OutputKind.Audio -> {
+                    OutputKind.Audio, OutputKind.Video -> {
                         val bytesResult = apiDataSource.fetchOutputFile(serverUrl, ref)
                         val bytes = bytesResult.getOrNull()
                         if (bytes == null) {
-                            LogBuffer.add("repository.fetchOutputs: failed to fetch audio ${ref.filename}")
+                            LogBuffer.add("repository.fetchOutputs: failed to fetch ${ref.kind} ${ref.filename}")
                         } else {
                             val uriResult = fileDataSource.saveCachedOutput(ref.filename, bytes)
                             uriResult.getOrNull()?.let { uri ->
-                                outputs.add(GeneratedOutput(filename = ref.filename, kind = OutputKind.Audio, audioUri = uri))
-                            } ?: LogBuffer.add("repository.fetchOutputs: failed to cache audio ${ref.filename}")
+                                outputs.add(GeneratedOutput(filename = ref.filename, kind = ref.kind, fileUri = uri))
+                            } ?: LogBuffer.add("repository.fetchOutputs: failed to cache ${ref.kind} ${ref.filename}")
                         }
                     }
                 }

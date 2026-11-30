@@ -92,6 +92,6 @@ data class GeneratedOutput(
     val filename: String,
     val kind: OutputKind,
     val bitmap: ImageBitmap? = null,
-    val audioUri: android.net.Uri? = null,
+    val fileUri: android.net.Uri? = null,
     val createdAt: Long = System.currentTimeMillis()
 )

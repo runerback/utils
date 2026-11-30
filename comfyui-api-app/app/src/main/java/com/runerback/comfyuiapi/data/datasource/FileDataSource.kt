@@ -124,7 +124,7 @@ class FileDataSource @Inject constructor(
         LogBuffer.add("fileDataSource.saveToDownloads: uri $filename")
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val mimeType = context.contentResolver.getType(sourceUri) ?: "*/*"
+                val mimeType = context.contentResolver.getType(sourceUri) ?: guessMimeTypeFromName(filename)
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
                     put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
@@ -157,6 +157,25 @@ class FileDataSource @Inject constructor(
         } catch (e: Exception) {
             LogBuffer.add("fileDataSource.saveToDownloads: uri error ${e.message}")
             Result.failure(e)
+        }
+    }
+
+    private fun guessMimeTypeFromName(filename: String): String {
+        return when (filename.substringAfterLast(".", "").lowercase()) {
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "mp4", "m4v" -> "video/mp4"
+            "webm" -> "video/webm"
+            "mov" -> "video/quicktime"
+            "mkv" -> "video/x-matroska"
+            "avi" -> "video/x-msvideo"
+            "mp3" -> "audio/mpeg"
+            "wav" -> "audio/wav"
+            "flac" -> "audio/flac"
+            "ogg" -> "audio/ogg"
+            else -> "*/*"
         }
     }
 

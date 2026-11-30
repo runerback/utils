@@ -2,7 +2,9 @@ package com.runerback.comfyuiapi.ui.gallery
 
 import android.media.MediaPlayer
 import android.net.Uri
+import android.widget.MediaController
 import android.widget.Toast
+import android.widget.VideoView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,6 +40,8 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,12 +68,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.runerback.comfyuiapi.data.model.GeneratedOutput
 import com.runerback.comfyuiapi.data.model.OutputKind
 import com.runerback.comfyuiapi.ui.MainViewModel
 import com.runerback.comfyuiapi.ui.components.LogBuffer
+import com.runerback.comfyuiapi.ui.components.rememberVideoThumbnail
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -238,9 +244,9 @@ fun OutputGalleryScreen(
     selectedOutput?.let { output ->
         PreviewDialog(
             output = output,
-            isPlaying = activeUri == output.audioUri && isPlaying,
-            isLoading = activeUri == output.audioUri && isPreparing,
-            onPlayToggle = { output.audioUri?.let { playAudio(it) } },
+            isPlaying = activeUri == output.fileUri && isPlaying,
+            isLoading = activeUri == output.fileUri && isPreparing,
+            onPlayToggle = { output.fileUri?.let { playAudio(it) } },
             onDownload = {
                 viewModel.saveOutputToDownloads(output) { success, message ->
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -298,6 +304,29 @@ private fun GalleryListItem(
                         contentDescription = "Audio output",
                         modifier = Modifier.size(32.dp)
                     )
+                }
+            }
+            OutputKind.Video -> {
+                val filePath = output.fileUri?.path
+                val thumbnail = if (filePath != null) rememberVideoThumbnail(filePath).value else null
+                Box(
+                    modifier = Modifier.size(56.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (thumbnail != null) {
+                        Image(
+                            bitmap = thumbnail,
+                            contentDescription = "Video output",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(56.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Videocam,
+                            contentDescription = "Video output",
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
                 }
             }
         }
@@ -358,6 +387,42 @@ private fun GalleryThumbnail(
                         Icon(
                             imageVector = Icons.Default.MusicNote,
                             contentDescription = "Audio output",
+                            modifier = Modifier
+                                .fillMaxWidth(0.5f)
+                                .aspectRatio(1f)
+                        )
+                    }
+                }
+            }
+            OutputKind.Video -> {
+                val filePath = output.fileUri?.path
+                val thumbnail = if (filePath != null) rememberVideoThumbnail(filePath).value else null
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clickable(onClick = onClick)
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (thumbnail != null) {
+                            Image(
+                                bitmap = thumbnail,
+                                contentDescription = "Video output",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Icon(
+                            imageVector = if (thumbnail != null) Icons.Default.PlayCircle else Icons.Default.Videocam,
+                            contentDescription = "Video output",
+                            tint = if (thumbnail != null) {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier
                                 .fillMaxWidth(0.5f)
                                 .aspectRatio(1f)
@@ -499,6 +564,43 @@ private fun PreviewDialog(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                    OutputKind.Video -> {
+                        val videoUri = targetOutput.fileUri
+                        Card(
+                            shape = MaterialTheme.shapes.extraLarge,
+                            modifier = Modifier.fillMaxWidth(0.9f)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (videoUri != null) {
+                                    AndroidView(
+                                        factory = { ctx ->
+                                            VideoView(ctx).apply {
+                                                val controller = MediaController(ctx)
+                                                controller.setAnchorView(this)
+                                                setMediaController(controller)
+                                                setVideoURI(videoUri)
+                                                setOnPreparedListener { it.start() }
+                                            }
+                                        },
+                                        onRelease = { it.stopPlayback() },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                Text(
+                                    text = targetOutput.filename,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

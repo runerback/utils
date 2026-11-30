@@ -99,11 +99,17 @@ fun MultiUploadFieldEditor(
                             null
                         }
                     }
+                    val videoThumbnail = if (bitmap == null && mimeType.startsWith("video/")) {
+                        rememberVideoThumbnail(uri).value
+                    } else {
+                        null
+                    }
+                    val thumbnail = bitmap ?: videoThumbnail
 
                     Box {
-                        if (bitmap != null) {
+                        if (thumbnail != null) {
                             Image(
-                                bitmap = bitmap,
+                                bitmap = thumbnail,
                                 contentDescription = uri.lastPathSegment,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.size(64.dp)

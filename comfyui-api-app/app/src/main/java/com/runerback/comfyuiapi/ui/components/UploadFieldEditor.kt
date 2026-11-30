@@ -53,6 +53,12 @@ fun UploadFieldEditor(
             }
         }
     }
+    val videoThumbnail = if (bitmap == null && selectedUri != null && mimeType.startsWith("video/")) {
+        rememberVideoThumbnail(selectedUri).value
+    } else {
+        null
+    }
+    val previewBitmap = bitmap ?: videoThumbnail
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -81,10 +87,10 @@ fun UploadFieldEditor(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 4.dp)
             )
-            if (bitmap != null) {
+            if (previewBitmap != null) {
                 Image(
-                    bitmap = bitmap,
-                    contentDescription = "Selected image",
+                    bitmap = previewBitmap,
+                    contentDescription = "Selected file",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .padding(top = 8.dp)

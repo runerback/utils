@@ -198,13 +198,13 @@ class ComfyApiDataSource @Inject constructor(
         }
     }
 
-    suspend fun uploadImage(
+    suspend fun uploadFile(
         serverUrl: String,
         filename: String,
         bytes: ByteArray,
         uploadType: String
     ): Result<String> {
-        LogBuffer.add("api.uploadImage: $serverUrl/upload/image filename=$filename bytes=${bytes.size}")
+        LogBuffer.add("api.uploadFile: $serverUrl/upload/image filename=$filename bytes=${bytes.size}")
         return try {
             val response: HttpResponse = client.post("$serverUrl/upload/image") {
                 setBody(
@@ -223,18 +223,18 @@ class ComfyApiDataSource @Inject constructor(
             if (response.status == HttpStatusCode.OK) {
                 val body: JsonObject = response.body()
                 val name = body["name"]?.jsonPrimitive?.content
-                LogBuffer.add("api.uploadImage: response name=$name")
+                LogBuffer.add("api.uploadFile: response name=$name")
                 if (name != null) {
                     Result.success(name)
                 } else {
                     Result.failure(Exception("No filename in upload response"))
                 }
             } else {
-                LogBuffer.add("api.uploadImage: status=${response.status}")
+                LogBuffer.add("api.uploadFile: status=${response.status}")
                 Result.failure(Exception("HTTP ${response.status}"))
             }
         } catch (e: Exception) {
-            LogBuffer.add("api.uploadImage: exception ${e.message}")
+            LogBuffer.add("api.uploadFile: exception ${e.message}")
             Result.failure(e)
         }
     }
@@ -245,6 +245,15 @@ class ComfyApiDataSource @Inject constructor(
             "jpg", "jpeg" -> "image/jpeg"
             "webp" -> "image/webp"
             "gif" -> "image/gif"
+            "mp4", "m4v" -> "video/mp4"
+            "webm" -> "video/webm"
+            "mov" -> "video/quicktime"
+            "mkv" -> "video/x-matroska"
+            "avi" -> "video/x-msvideo"
+            "mp3" -> "audio/mpeg"
+            "wav" -> "audio/wav"
+            "flac" -> "audio/flac"
+            "ogg" -> "audio/ogg"
             else -> "application/octet-stream"
         }
     }
@@ -315,6 +324,12 @@ class ComfyApiDataSource @Inject constructor(
     }
 }
 
+private val VIDEO_EXTENSIONS = setOf("mp4", "webm", "mov", "mkv", "avi", "m4v")
+
+fun isVideoFilename(name: String): Boolean {
+    return name.substringAfterLast(".", "").lowercase() in VIDEO_EXTENSIONS
+}
+
 fun JsonObject.collectOutputRefs(nodeId: String): List<OutputRef> {
     val outputs = this[nodeId]?.jsonObject?.get("outputs")?.jsonObject ?: return emptyList()
     val refs = mutableListOf<OutputRef>()
@@ -324,12 +339,14 @@ fun JsonObject.collectOutputRefs(nodeId: String): List<OutputRef> {
         val images = outputObj["images"]?.jsonArray
         images?.forEach { image ->
             val obj = image as? kotlinx.serialization.json.JsonObject ?: return@forEach
+            val filename = obj["filename"]?.jsonPrimitive?.content ?: return@forEach
             refs.add(
                 OutputRef(
-                    filename = obj["filename"]?.jsonPrimitive?.content ?: return@forEach,
+                    filename = filename,
                     subfolder = obj["subfolder"]?.jsonPrimitive?.content ?: "",
                     type = obj["type"]?.jsonPrimitive?.content ?: "output",
-                    kind = OutputKind.Image
+                    // core SaveVideo/SaveWEBM report videos under the "images" key
+                    kind = if (isVideoFilename(filename)) OutputKind.Video else OutputKind.Image
                 )
             )
         }
@@ -343,6 +360,29 @@ fun JsonObject.collectOutputRefs(nodeId: String): List<OutputRef> {
                     subfolder = obj["subfolder"]?.jsonPrimitive?.content ?: "",
                     type = obj["type"]?.jsonPrimitive?.content ?: "output",
                     kind = OutputKind.Audio
+                )
+            )
+        }
+
+        // VideoHelperSuite nodes (VHS_VideoCombine, VHS_LoadVideo) emit "gifs" entries
+        // with a "format" field like "video/h264-mp4" or "image/gif"
+        val gifs = outputObj["gifs"]?.jsonArray
+        gifs?.forEach { item ->
+            val obj = item as? kotlinx.serialization.json.JsonObject ?: return@forEach
+            val filename = obj["filename"]?.jsonPrimitive?.content ?: return@forEach
+            val format = obj["format"]?.jsonPrimitive?.content
+            val kind = when {
+                format != null && format.startsWith("video/") -> OutputKind.Video
+                format != null && format.startsWith("image/") -> OutputKind.Image
+                isVideoFilename(filename) -> OutputKind.Video
+                else -> OutputKind.Image
+            }
+            refs.add(
+                OutputRef(
+                    filename = filename,
+                    subfolder = obj["subfolder"]?.jsonPrimitive?.content ?: "",
+                    type = obj["type"]?.jsonPrimitive?.content ?: "output",
+                    kind = kind
                 )
             )
         }
