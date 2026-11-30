@@ -29,7 +29,8 @@ data class UiState(
     val statusMessage: String? = null,
     val backendUrl: String = "",
     val recentBackendUrls: List<String> = emptyList(),
-    val markdownMode: Map<String, Boolean> = emptyMap()
+    val markdownMode: Map<String, Boolean> = emptyMap(),
+    val expandedMessages: Map<String, Boolean> = emptyMap()
 )
 
 @HiltViewModel
@@ -42,6 +43,7 @@ class RoomViewModel @Inject constructor(
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     private var socketJob: Job? = null
+    private var hasConnectedBefore = false
 
     init {
         val savedUrl = prefs.getString("backend_url", "http://10.0.2.2:5000") ?: "http://10.0.2.2:5000"
@@ -84,6 +86,10 @@ class RoomViewModel @Inject constructor(
             onConnect = {
                 _uiState.update { it.copy(isConnected = true) }
                 observeSocketMessages()
+                if (hasConnectedBefore) {
+                    loadMessages()
+                }
+                hasConnectedBefore = true
             },
             onDisconnect = {
                 _uiState.update { it.copy(isConnected = false) }
@@ -125,7 +131,7 @@ class RoomViewModel @Inject constructor(
                 images = null, videos = null, files = null,
                 context = context
             ).onSuccess {
-                _uiState.update { it.copy(isLoading = false, statusMessage = "Text sent.") }
+                _uiState.update { it.copy(isLoading = false) }
             }.onFailure { e ->
                 _uiState.update { it.copy(isLoading = false, error = e.message) }
             }
@@ -193,6 +199,7 @@ class RoomViewModel @Inject constructor(
         val trimmed = updated.take(5)
         saveRecentBackendUrls(trimmed)
         _uiState.update { it.copy(backendUrl = url, recentBackendUrls = trimmed, messages = emptyList(), error = null) }
+        hasConnectedBefore = false
         messageRepository.reconnect()
         loadMessages()
         disconnectSocket()
@@ -207,6 +214,13 @@ class RoomViewModel @Inject constructor(
         _uiState.update { state ->
             val current = state.markdownMode[messageId] ?: false
             state.copy(markdownMode = state.markdownMode + (messageId to !current))
+        }
+    }
+
+    fun toggleTextExpanded(messageId: String) {
+        _uiState.update { state ->
+            val current = state.expandedMessages[messageId] ?: false
+            state.copy(expandedMessages = state.expandedMessages + (messageId to !current))
         }
     }
 

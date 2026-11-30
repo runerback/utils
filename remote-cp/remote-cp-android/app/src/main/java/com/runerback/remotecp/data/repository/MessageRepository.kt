@@ -103,7 +103,10 @@ class MessageRepository @Inject constructor(
         }
     }
 
-    fun connectSocket(onConnect: () -> Unit = {}, onDisconnect: () -> Unit = {}) {
+    fun connectSocket(
+        onConnect: () -> Unit = {},
+        onDisconnect: () -> Unit = {}
+    ) {
         if (!socket.connected()) {
             socket.on(Socket.EVENT_CONNECT) {
                 onConnect()
