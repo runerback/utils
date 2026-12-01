@@ -1,5 +1,6 @@
 package com.runerback.comfyuiapi.domain
 
+import com.runerback.comfyuiapi.data.datasource.isVideoFilename
 import com.runerback.comfyuiapi.data.model.EditableParameter
 import com.runerback.comfyuiapi.data.model.FieldType
 import com.runerback.comfyuiapi.data.model.ParameterKey
@@ -182,13 +183,24 @@ fun extractUploadKind(objectInfo: JsonObject, nodeClass: String, fieldName: Stri
 
 private fun extractUploadKindFromGroup(group: JsonObject?, fieldName: String): String? {
     val fieldDef = group?.get(fieldName)?.jsonArray ?: return null
-    val meta = fieldDef.getOrNull(1)?.jsonObject ?: return null
-    return when {
-        meta["video_upload"]?.jsonPrimitive?.content == "true" -> "video"
-        meta["audio_upload"]?.jsonPrimitive?.content == "true" -> "audio"
-        meta["image_upload"]?.jsonPrimitive?.content == "true" -> "image"
-        else -> null
+    val meta = fieldDef.getOrNull(1)?.jsonObject
+    if (meta != null) {
+        return when {
+            meta["video_upload"]?.jsonPrimitive?.content == "true" -> "video"
+            meta["audio_upload"]?.jsonPrimitive?.content == "true" -> "audio"
+            meta["image_upload"]?.jsonPrimitive?.content == "true" -> "image"
+            else -> null
+        }
     }
+    // VHS-style upload widgets (VHS_LoadVideo etc.): a plain filename combo with
+    // no upload flag, detected by the video extensions of its options
+    if (fieldName == "video") {
+        val options = fieldDef.getOrNull(0) as? JsonArray
+        if (options != null && options.any { isVideoFilename(it.jsonPrimitive.content) }) {
+            return "video"
+        }
+    }
+    return null
 }
 
 fun resolveValue(workflow: Workflow, nodeId: String, path: List<String>): JsonElement? {

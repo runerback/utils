@@ -53,7 +53,7 @@ fun UploadFieldEditor(
             }
         }
     }
-    val videoThumbnail = if (bitmap == null && selectedUri != null && mimeType.startsWith("video/")) {
+    val videoThumbnail = if (bitmap == null && selectedUri != null) {
         rememberVideoThumbnail(selectedUri).value
     } else {
         null

@@ -31,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -41,13 +42,13 @@ import javax.inject.Singleton
 
 sealed class ComfyEvent {
     data object Connected : ComfyEvent()
-    data class Executing(val nodeId: String?) : ComfyEvent()
-    data class Progress(val value: Int, val max: Int) : ComfyEvent()
+    data class Executing(val nodeId: String?, val promptId: String?) : ComfyEvent()
+    data class Progress(val value: Int, val max: Int, val promptId: String?) : ComfyEvent()
     data class Preview(val bitmap: ImageBitmap) : ComfyEvent()
-    data class Executed(val nodeId: String, val output: JsonObject) : ComfyEvent()
-    data object Success : ComfyEvent()
-    data class Error(val message: String) : ComfyEvent()
-    data object Interrupted : ComfyEvent()
+    data class Executed(val nodeId: String, val output: JsonObject, val promptId: String?) : ComfyEvent()
+    data class Success(val promptId: String?) : ComfyEvent()
+    data class Error(val message: String, val promptId: String? = null) : ComfyEvent()
+    data class Interrupted(val promptId: String?) : ComfyEvent()
 }
 
 @Singleton
@@ -93,43 +94,44 @@ class ComfyApiDataSource @Inject constructor(
         }
     }
 
-    fun listen(serverUrl: String, clientId: String, promptId: String): Flow<ComfyEvent> = flow {
+    fun observe(serverUrl: String, clientId: String): Flow<ComfyEvent> = flow {
         val wsUrl = serverUrlToWsUrl(serverUrl)
-        LogBuffer.add("api.listen: wsUrl=$wsUrl")
-        try {
-            client.webSocket("$wsUrl/ws?clientId=$clientId") {
-                LogBuffer.add("api.listen: websocket connected")
-                emit(ComfyEvent.Connected)
+        LogBuffer.add("api.observe: wsUrl=$wsUrl")
+        while (true) {
+            try {
+                client.webSocket("$wsUrl/ws?clientId=$clientId") {
+                    LogBuffer.add("api.observe: websocket connected")
+                    emit(ComfyEvent.Connected)
 
-                for (frame in incoming) {
-                    when (frame) {
-                        is Frame.Text -> {
-                            val raw = frame.data.decodeToString()
-                            LogBuffer.add("api.listen: text frame $raw")
-                            val message = parseWsMessage(frame.data)
-                            val event = messageToEvent(message, promptId)
-                            if (event != null) {
-                                emit(event)
-                                if (event is ComfyEvent.Success || event is ComfyEvent.Error || event is ComfyEvent.Interrupted) {
-                                    break
+                    for (frame in incoming) {
+                        when (frame) {
+                            is Frame.Text -> {
+                                val raw = frame.data.decodeToString()
+                                LogBuffer.add("api.observe: text frame $raw")
+                                val message = parseWsMessage(frame.data)
+                                val event = messageToEvent(message)
+                                if (event != null) {
+                                    emit(event)
+                                } else {
+                                    LogBuffer.add("api.observe: ignored type=${message.type} prompt_id=${message.data?.get("prompt_id")?.jsonPrimitive?.content}")
                                 }
-                            } else {
-                                LogBuffer.add("api.listen: ignored type=${message.type} prompt_id=${message.data?.get("prompt_id")?.jsonPrimitive?.content}")
                             }
+                            is Frame.Binary -> {
+                                val bytes = frame.readBytes()
+                                LogBuffer.add("api.observe: binary frame ${bytes.size} bytes")
+                                decodePreview(bytes)?.let { emit(ComfyEvent.Preview(it)) }
+                            }
+                            else -> Unit
                         }
-                        is Frame.Binary -> {
-                            val bytes = frame.readBytes()
-                            LogBuffer.add("api.listen: binary frame ${bytes.size} bytes")
-                            decodePreview(bytes)?.let { emit(ComfyEvent.Preview(it)) }
-                        }
-                        else -> Unit
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LogBuffer.add("api.observe: exception ${e.message}")
             }
-        } catch (e: Exception) {
-            if (e is CancellationException) return@flow
-            LogBuffer.add("api.listen: exception ${e.message}")
-            emit(ComfyEvent.Error(e.message ?: "WebSocket error"))
+            LogBuffer.add("api.observe: connection closed, reconnecting")
+            kotlinx.coroutines.delay(2000)
         }
     }
 
@@ -273,33 +275,32 @@ class ComfyApiDataSource @Inject constructor(
         return json.decodeFromString(WsMessage.serializer(), text)
     }
 
-    private fun messageToEvent(message: WsMessage, promptId: String): ComfyEvent? {
+    private fun messageToEvent(message: WsMessage): ComfyEvent? {
         val data = message.data ?: return null
-        val msgPromptId = data["prompt_id"]?.jsonPrimitive?.content
-        if (msgPromptId != null && msgPromptId != promptId) return null
+        val promptId = data["prompt_id"]?.jsonPrimitive?.contentOrNull
 
         return when (message.type) {
-            "execution_start" -> ComfyEvent.Executing(null)
+            "execution_start" -> ComfyEvent.Executing(null, promptId)
             "executing" -> {
-                val node = data["node"]?.jsonPrimitive?.content
-                if (node == null) null else ComfyEvent.Executing(node)
+                val node = data["node"]?.jsonPrimitive?.contentOrNull
+                if (node == null) null else ComfyEvent.Executing(node, promptId)
             }
             "progress" -> {
                 val value = data["value"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
                 val max = data["max"]?.jsonPrimitive?.content?.toIntOrNull() ?: 1
-                ComfyEvent.Progress(value, max)
+                ComfyEvent.Progress(value, max, promptId)
             }
             "executed" -> {
-                val node = data["node"]?.jsonPrimitive?.content ?: return null
+                val node = data["node"]?.jsonPrimitive?.contentOrNull ?: return null
                 val output = data["output"]?.jsonObject ?: return null
-                ComfyEvent.Executed(node, output)
+                ComfyEvent.Executed(node, output, promptId)
             }
-            "execution_success" -> ComfyEvent.Success
+            "execution_success" -> ComfyEvent.Success(promptId)
             "execution_error" -> {
-                val msg = data["exception_message"]?.jsonPrimitive?.content ?: "Unknown error"
-                ComfyEvent.Error(msg)
+                val msg = data["exception_message"]?.jsonPrimitive?.contentOrNull ?: "Unknown error"
+                ComfyEvent.Error(msg, promptId)
             }
-            "execution_interrupted" -> ComfyEvent.Interrupted
+            "execution_interrupted" -> ComfyEvent.Interrupted(promptId)
             else -> null
         }
     }
@@ -335,59 +336,65 @@ fun JsonObject.collectOutputRefs(nodeId: String): List<OutputRef> {
     val refs = mutableListOf<OutputRef>()
     for ((_, outputValue) in outputs) {
         val outputObj = outputValue as? kotlinx.serialization.json.JsonObject ?: continue
-
-        val images = outputObj["images"]?.jsonArray
-        images?.forEach { image ->
-            val obj = image as? kotlinx.serialization.json.JsonObject ?: return@forEach
-            val filename = obj["filename"]?.jsonPrimitive?.content ?: return@forEach
-            refs.add(
-                OutputRef(
-                    filename = filename,
-                    subfolder = obj["subfolder"]?.jsonPrimitive?.content ?: "",
-                    type = obj["type"]?.jsonPrimitive?.content ?: "output",
-                    // core SaveVideo/SaveWEBM report videos under the "images" key
-                    kind = if (isVideoFilename(filename)) OutputKind.Video else OutputKind.Image
-                )
-            )
-        }
-
-        val audio = outputObj["audio"]?.jsonArray
-        audio?.forEach { item ->
-            val obj = item as? kotlinx.serialization.json.JsonObject ?: return@forEach
-            refs.add(
-                OutputRef(
-                    filename = obj["filename"]?.jsonPrimitive?.content ?: return@forEach,
-                    subfolder = obj["subfolder"]?.jsonPrimitive?.content ?: "",
-                    type = obj["type"]?.jsonPrimitive?.content ?: "output",
-                    kind = OutputKind.Audio
-                )
-            )
-        }
-
-        // VideoHelperSuite nodes (VHS_VideoCombine, VHS_LoadVideo) emit "gifs" entries
-        // with a "format" field like "video/h264-mp4" or "image/gif"
-        val gifs = outputObj["gifs"]?.jsonArray
-        gifs?.forEach { item ->
-            val obj = item as? kotlinx.serialization.json.JsonObject ?: return@forEach
-            val filename = obj["filename"]?.jsonPrimitive?.content ?: return@forEach
-            val format = obj["format"]?.jsonPrimitive?.content
-            val kind = when {
-                format != null && format.startsWith("video/") -> OutputKind.Video
-                format != null && format.startsWith("image/") -> OutputKind.Image
-                isVideoFilename(filename) -> OutputKind.Video
-                else -> OutputKind.Image
-            }
-            refs.add(
-                OutputRef(
-                    filename = filename,
-                    subfolder = obj["subfolder"]?.jsonPrimitive?.content ?: "",
-                    type = obj["type"]?.jsonPrimitive?.content ?: "output",
-                    kind = kind
-                )
-            )
-        }
+        refs.addAll(outputObj.collectNodeOutputRefs())
     }
     LogBuffer.add("api.collectOutputRefs: $nodeId -> ${refs.size} refs")
+    return refs
+}
+
+fun JsonObject.collectNodeOutputRefs(): List<OutputRef> {
+    val refs = mutableListOf<OutputRef>()
+
+    val images = this["images"]?.jsonArray
+    images?.forEach { image ->
+        val obj = image as? kotlinx.serialization.json.JsonObject ?: return@forEach
+        val filename = obj["filename"]?.jsonPrimitive?.content ?: return@forEach
+        refs.add(
+            OutputRef(
+                filename = filename,
+                subfolder = obj["subfolder"]?.jsonPrimitive?.content ?: "",
+                type = obj["type"]?.jsonPrimitive?.content ?: "output",
+                // core SaveVideo/SaveWEBM report videos under the "images" key
+                kind = if (isVideoFilename(filename)) OutputKind.Video else OutputKind.Image
+            )
+        )
+    }
+
+    val audio = this["audio"]?.jsonArray
+    audio?.forEach { item ->
+        val obj = item as? kotlinx.serialization.json.JsonObject ?: return@forEach
+        refs.add(
+            OutputRef(
+                filename = obj["filename"]?.jsonPrimitive?.content ?: return@forEach,
+                subfolder = obj["subfolder"]?.jsonPrimitive?.content ?: "",
+                type = obj["type"]?.jsonPrimitive?.content ?: "output",
+                kind = OutputKind.Audio
+            )
+        )
+    }
+
+    // VideoHelperSuite nodes (VHS_VideoCombine, VHS_LoadVideo) emit "gifs" entries
+    // with a "format" field like "video/h264-mp4" or "image/gif"
+    val gifs = this["gifs"]?.jsonArray
+    gifs?.forEach { item ->
+        val obj = item as? kotlinx.serialization.json.JsonObject ?: return@forEach
+        val filename = obj["filename"]?.jsonPrimitive?.content ?: return@forEach
+        val format = obj["format"]?.jsonPrimitive?.content
+        val kind = when {
+            format != null && format.startsWith("video/") -> OutputKind.Video
+            format != null && format.startsWith("image/") -> OutputKind.Image
+            isVideoFilename(filename) -> OutputKind.Video
+            else -> OutputKind.Image
+        }
+        refs.add(
+            OutputRef(
+                filename = filename,
+                subfolder = obj["subfolder"]?.jsonPrimitive?.content ?: "",
+                type = obj["type"]?.jsonPrimitive?.content ?: "output",
+                kind = kind
+            )
+        )
+    }
     return refs
 }
 
