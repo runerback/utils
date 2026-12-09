@@ -28,6 +28,7 @@ import com.runerback.imagehelper.ui.components.LogViewDialog
 enum class SubMenu(val title: String, val description: String) {
     DRAWER("Drawer", "Draw on a canvas with layers"),
     GIF_MAKER("GIF Maker", "Create animated GIFs"),
+    SIGNATURE("Signature", "Draw a signature and export it as a transparent PNG"),
 }
 
 @Composable

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import com.runerback.imagehelper.ui.screens.DrawerScreen
 import com.runerback.imagehelper.ui.screens.GifMakerScreen
 import com.runerback.imagehelper.ui.screens.MenuScreen
+import com.runerback.imagehelper.ui.screens.SignatureScreen
 import com.runerback.imagehelper.ui.screens.SubMenu
 import com.runerback.imagehelper.ui.theme.ImageHelperTheme
 import com.runerback.imagehelper.util.LogManager
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
                         null -> MenuScreen(onNavigate = { currentSubMenu = it.name })
                         SubMenu.DRAWER -> DrawerScreen()
                         SubMenu.GIF_MAKER -> GifMakerScreen()
+                        SubMenu.SIGNATURE -> SignatureScreen()
                     }
                 }
             }
